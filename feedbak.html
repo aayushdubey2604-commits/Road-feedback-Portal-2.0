@@ -1,0 +1,941 @@
+<!DOCTYPEhtml>
+ 
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Road Construction & Feedback Portal (Tiranga Theme)</title>
+<!-- Tailwind CDN (utility classes only) -->
+<script src="https://cdn.tailwindcss.com"></script>
+
+<!-- Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+<!-- NOTE: Google Maps script is loaded dynamically in the module script below. -->
+<style>
+    /* Replaced Tailwind @apply rules with plain CSS to work with CDN usage (no build step). */
+
+    body {
+        font-family: 'Calibri', 'Inter', sans-serif;
+        background-color: #f8fafc;
+    }
+    main { min-height: 80vh; }
+
+    #map { height: 400px; width: 100%; border-radius: 0.75rem; }
+
+    /* Tab button styles (replaces @apply) */
+    .tab-btn {
+        padding: 0.75rem 1rem;
+        font-weight: 600;
+        border-radius: 0.5rem;
+        color: #374151;
+        font-size: 0.875rem;
+        border: 1px solid #e5e7eb;
+        background: transparent;
+        transition: all .2s;
+        white-space: nowrap;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+    }
+    .tab-btn:hover { background: #f3f4f6; }
+
+    .tab-btn.active {
+        background: #f97316; /* saffron/orange */
+        color: white;
+        box-shadow: 0 10px 15px rgba(249,115,22,0.15);
+        border-color: #f97316;
+    }
+
+    /* Dashboard card */
+    .dashboard-card {
+        background: #fff;
+        padding: 1.5rem;
+        border-radius: 1rem;
+        box-shadow: 0 10px 15px rgba(17,24,39,0.06);
+        transition: box-shadow .3s;
+    }
+    .dashboard-card:hover { box-shadow: 0 14px 20px rgba(17,24,39,0.08); }
+
+    /* Rating star */
+    .rating-star {
+        color: #ffc107;
+        cursor: pointer;
+        transition: transform 0.1s ease;
+        display: inline-block;
+        user-select: none;
+    }
+    .rating-star:hover { transform: scale(1.1); }
+
+    /* Reviews scroll container */
+    .reviews-container {
+        max-height: 60vh;
+        overflow-y: auto;
+    }
+
+    /* Review card */
+    .review-card {
+        background: #fbfbfb;
+        padding: 1rem;
+        border-radius: .75rem;
+        border-left: 4px solid #e5e7eb;
+        box-shadow: 0 2px 6px rgba(15,23,42,0.03);
+        margin-bottom: 1rem;
+        transition: box-shadow .3s;
+    }
+    .review-card:hover { box-shadow: 0 6px 12px rgba(15,23,42,0.06); }
+
+    /* Tri-color header */
+    .tri-color-header {
+        border-top: 5px solid #ff9933;
+        border-bottom: 5px solid #138808;
+    }
+
+    /* Utility: small mono text */
+    .mono-xs { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, "Roboto Mono", monospace; font-size: .75rem; }
+</style>
+</head>
+<body class="p-4 md:p-8">
+<header class="text-center mb-10 py-4 tri-color-header bg-white rounded-xl shadow-md">
+    <h1 class="text-4xl font-extrabold text-gray-800">
+        Road Construction & Feedback Portal
+    </h1>
+    <p class="text-gray-500 mt-1 font-medium italic">Citizen Reviews for Infrastructure Excellence</p>
+</header>
+
+<main class="max-w-4xl mx-auto">
+    <!-- Area Selection Screen -->
+    <section id="area-selection" class="text-center p-8 bg-white rounded-xl shadow-2xl">
+        <h2 class="text-2xl font-bold text-gray-700 mb-6">Select Your Municipal Area</h2>
+        <div class="flex flex-col sm:flex-row justify-center space-y-4 sm:space-y-0 sm:space-x-8">
+            <button onclick="showAreaDashboard('MBMC')" aria-label="Open MBMC dashboard" class="bg-orange-600 text-white p-4 rounded-xl shadow-lg text-lg font-bold hover:bg-orange-700 transition-colors w-full sm:w-56">
+                MBMC (Mira Bhayandar)
+            </button>
+            <button onclick="showAreaDashboard('BMC')" aria-label="Open BMC dashboard" class="bg-green-600 text-white p-4 rounded-xl shadow-lg text-lg font-bold hover:bg-green-700 transition-colors w-full sm:w-56">
+                BMC (Brihanmumbai)
+            </button>
+        </div>
+    </section>
+
+    <!-- Main Dashboard Content -->
+    <section id="area-dashboard" class="dashboard-content hidden mt-8">
+        <div class="flex justify-between items-center mb-6 border-b pb-4">
+            <h2 id="area-title" class="text-3xl font-extrabold text-gray-800"></h2>
+            <button onclick="showAreaSelection()" class="text-sm font-semibold text-orange-600 hover:text-orange-800 transition-colors flex items-center">
+                ← Change Area
+            </button>
+        </div>
+
+        <!-- Navigation Tabs -->
+        <nav class="flex justify-between space-x-2 mb-6 p-2 bg-white rounded-xl shadow-inner overflow-x-auto">
+            <button id="tab-map" onclick="showInnerTab('map-view')" class="tab-btn active">Project Map</button>
+            <button id="tab-reviews" onclick="showInnerTab('reviews-view')" class="tab-btn">Public Reviews</button>
+            <button id="tab-companies" onclick="showInnerTab('company-view')" class="tab-btn">Contractor Performance</button>
+        </nav>
+
+        <!-- 1. Map View -->
+        <div id="map-view" class="inner-content">
+            <h3 class="text-xl font-semibold text-gray-700 mb-4">Select a Project on Map to Report an Issue</h3>
+            <div id="map" role="region" aria-label="Project map" class="mb-8 shadow-inner ring-4 ring-gray-100"></div>
+
+            <!-- Project Info / Feedback Card -->
+            <div id="project-info" class="dashboard-card border-t-8 border-orange-600 hidden shadow-xl">
+                <h4 class="text-2xl font-bold text-orange-600 mb-2" id="project-name">Project Name: Loading...</h4>
+                <p class="text-sm text-gray-600 mb-3">Project ID: <span id="project-id-display" class="mono-xs"></span></p>
+                <p class="mb-4 text-gray-700">Contractor: <span id="company-name" class="font-extrabold text-green-700"></span></p>
+
+                <hr class="my-4 border-gray-200">
+                <h5 class="text-lg font-bold text-red-600 mb-3 flex items-center">
+                    Report Issue & Provide Feedback
+                </h5>
+
+                <form id="feedback-form" onsubmit="submitFeedback(event)">
+                    <div class="mb-4">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Your Rating (1=Poor Road; 5=Excellent):</label>
+                        <div id="star-rating-input" class="text-3xl flex space-x-1" aria-label="Star rating">
+                            <!-- stars inserted dynamically -->
+                        </div>
+                        <input type="hidden" id="rating-value" required value="0">
+                    </div>
+
+                    <div class="mb-6">
+                        <label for="comment-input" class="block text-sm font-medium text-gray-700 mb-2">Describe the Road Condition / Issue:</label>
+                        <textarea id="comment-input" rows="4" required
+                            class="w-full border-2 border-gray-300 rounded-xl p-4 focus:ring-red-500 focus:border-red-500 text-sm shadow-inner"
+                            placeholder="E.g., 'Potholes are huge near the junction. Traffic is affected.'"></textarea>
+                    </div>
+
+                    <button type="submit" class="w-full bg-red-600 text-white p-4 rounded-xl font-extrabold text-lg shadow-xl hover:bg-red-700 transition-colors transform hover:scale-[1.01]">
+                        Submit Review & Report Issue
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- 2. Public Reviews View -->
+        <div id="reviews-view" class="inner-content hidden">
+            <h3 class="text-xl font-semibold text-gray-700 mb-4">Latest Public Reviews in <span class="font-bold text-orange-600" id="reviews-area-name"></span></h3>
+            <div id="recent-feedback-list" class="reviews-container rounded-xl p-2 shadow-inner bg-white">
+                <p class="text-gray-500 text-center p-8">Loading recent reviews...</p>
+            </div>
+        </div>
+
+        <!-- 3. Company Performance View -->
+        <div id="company-view" class="inner-content hidden">
+            <h3 class="text-xl font-semibold text-gray-700 mb-4">Contractor Performance in <span class="font-bold text-orange-600" id="company-view-area-name"></span></h3>
+
+            <div class="dashboard-card mb-8 border-t-8 border-green-600 shadow-xl">
+                <h4 class="text-lg font-bold text-green-700 mb-4">Contractor Performance: Total 5-Star Reviews</h4>
+                <div class="relative h-72">
+                    <canvas id="company-ratings-chart" aria-label="Contractor 5-star rating counts chart"></canvas>
+                </div>
+            </div>
+
+            <div id="company-list" class="space-y-4">
+                <h4 class="text-lg font-extrabold text-gray-800 mb-4 border-b pb-2">Contractor Details (Sorted by Average Rating)</h4>
+                <p id="company-loading-status" class="text-gray-500">Loading company data...</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- Global Message Modal -->
+    <div id="global-message" class="fixed inset-0 bg-gray-900 bg-opacity-70 z-50 flex items-center justify-center hidden backdrop-blur-sm">
+        <div class="bg-white p-8 rounded-xl shadow-2xl w-11/12 max-w-sm transform transition-all duration-300 scale-100">
+            <p id="global-message-text" class="text-xl font-bold text-gray-800 mb-6"></p>
+            <button onclick="hideMessage()" class="w-full py-3 px-4 border border-transparent rounded-lg text-md font-bold text-white bg-orange-600 hover:bg-orange-700 shadow-md">
+                Got it!
+            </button>
+        </div>
+    </div>
+</main>
+
+<script type="module">
+    // --- Firebase Imports ---
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import {
+        getFirestore,
+        doc,
+        setDoc,
+        onSnapshot,
+        collection,
+        query,
+        addDoc,
+        getDocs,
+        writeBatch,
+        setLogLevel,
+        updateDoc
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // --- Global Variables (placeholders may be provided by your hosting env) ---
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+    const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+    const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+    // Provide your Google Maps API key via __MAP_API_KEY global (safe to inject at deploy)
+    const MAP_API_KEY = typeof __MAP_API_KEY !== 'undefined' ? __MAP_API_KEY : '';
+
+    // --- Global Application State ---
+    let app;
+    let db;
+    let auth;
+    let userId = 'anonymous';
+    let isAuthReady = false;
+    let currentArea = null;
+    let currentProjectId = null;
+    let currentCompanyId = null;
+
+    let map;
+    let mapsApiLoaded = false;
+    let markers = {};
+    let allProjects = {};
+    let allCompanies = {};
+    let allFeedback = [];
+    let companyRatingsChart;
+
+    // --- Firestore Paths ---
+    const PUBLIC_DATA_ROOT = `artifacts/${appId}/public/data`;
+    const PROJECTS_COLLECTION = `${PUBLIC_DATA_ROOT}/projects`;
+    const COMPANIES_COLLECTION = `${PUBLIC_DATA_ROOT}/companies`;
+    const FEEDBACK_COLLECTION = `${PUBLIC_DATA_ROOT}/feedback`;
+
+    const ISSUE_IMAGE_PLACEHOLDER = 'https://placehold.co/400x200/FF4444/FFFFFF?text=REPORTED+ISSUE+PHOTO';
+
+    // --- AREA DETAILS ---
+    const AREA_DETAILS = {
+        'MBMC': {
+            name: 'MBMC (Mira Bhayandar / Mira Road & Bhayandar)',
+            center: { lat: 19.3000, lng: 72.8500 },
+            zoom: 13
+        },
+        'BMC': {
+            name: 'BMC (Brihanmumbai / Suburban & City Area)',
+            center: { lat: 19.0700, lng: 72.9000 },
+            zoom: 11
+        }
+    };
+
+    // --- MOCK DATA ---
+    const MOCK_PROJECTS = [
+        { id: 'MBMC-001', name: 'NH-8 Service Road Repair (Mira Road)', companyId: 'CON-MBMC-04', areaId: 'MBMC', location: { lat: 19.3090, lng: 72.8600 } },
+        { id: 'MBMC-002', name: 'Kashimira Flyover Reconstruction (Mira Road)', companyId: 'CON-001', areaId: 'MBMC', location: { lat: 19.3000, lng: 72.8550 } },
+        { id: 'MBMC-003', name: 'Bhayandar West Coastal Road Paving (Bhayandar)', companyId: 'CON-002', areaId: 'MBMC', location: { lat: 19.2800, lng: 72.7950 } },
+        { id: 'MBMC-004', name: 'Naya Nagar Internal Roadworks (Mira Road)', companyId: 'CON-003', areaId: 'MBMC', location: { lat: 19.2750, lng: 72.8650 } },
+
+        { id: 'BMC-001', name: 'Marine Drive Resurfacing (City Area)', companyId: 'CON-004', areaId: 'BMC', location: { lat: 18.9430, lng: 72.8257 } },
+        { id: 'BMC-002', name: 'Western Express Highway Patchwork (Suburban)', companyId: 'CON-005', areaId: 'BMC', location: { lat: 19.1800, lng: 72.8550 } },
+        { id: 'BMC-003', name: 'Bandra-Kurla Connector Bridge (Suburban)', companyId: 'CON-BMC-06', areaId: 'BMC', location: { lat: 19.0537, lng: 72.8687 } },
+    ];
+
+    const MOCK_COMPANIES = [
+        { id: 'CON-001', name: 'Aayush Builders and Pvt Limited', areaId: 'MBMC', tenderDetails: 'Awarded 3 major road contracts (2023-2025). Focus on Eastern areas.', averageRating: 0, totalRatings: 0, fiveStarCount: 0, logoUrl: 'https://placehold.co/50/FF8800/FFFFFF?text=Aayush' },
+        { id: 'CON-002', name: 'Aditya Construction', areaId: 'MBMC', tenderDetails: 'Expertise in flyovers and bridge works. Currently managing one large project.', averageRating: 0, totalRatings: 0, fiveStarCount: 0, logoUrl: 'https://placehold.co/50/138808/FFFFFF?text=Aditya' },
+        { id: 'CON-003', name: 'Swaraj Build Right Pvt Limited', areaId: 'MBMC', tenderDetails: 'Specializes in coastal road and drainage projects. High focus on quality.', averageRating: 0, totalRatings: 0, fiveStarCount: 0, logoUrl: 'https://placehold.co/50/0033A0/FFFFFF?text=Swaraj' },
+        { id: 'CON-MBMC-04', name: 'Aryan Consultancy', areaId: 'MBMC', tenderDetails: 'New entrant in the MBMC area, focusing on smaller internal road projects.', averageRating: 0, totalRatings: 0, fiveStarCount: 0, logoUrl: 'https://placehold.co/50/F0F000/000000?text=Aryan' },
+        { id: 'CON-MBMC-05', name: 'Anurag Developer', areaId: 'MBMC', tenderDetails: 'Specializes in laying underground drainage and utility lines beneath roads.', averageRating: 0, totalRatings: 0, fiveStarCount: 0, logoUrl: 'https://placehold.co/50/FF33AA/000000?text=Anurag' },
+
+        { id: 'CON-004', name: 'Shivang Build Pvt Ltd', areaId: 'BMC', tenderDetails: 'Major contractor for South Zone projects.', averageRating: 0, totalRatings: 0, fiveStarCount: 0, logoUrl: 'https://placehold.co/50/00AEEF/FFFFFF?text=Shivang' },
+        { id: 'CON-005', name: 'Hemant Roads Pvt Ltd', areaId: 'BMC', tenderDetails: 'Specializing in monsoon-resistant infrastructure.', averageRating: 0, totalRatings: 0, fiveStarCount: 0, logoUrl: 'https://placehold.co/50/EE00AA/FFFFFF?text=Hemant' },
+        { id: 'CON-BMC-06', name: 'Aman Tiwari Group of Constructions', areaId: 'BMC', tenderDetails: 'Awarded tender for various North Zone patching and repair works.', averageRating: 0, totalRatings: 0, fiveStarCount: 0, logoUrl: 'https://placehold.co/50/00FF88/FFFFFF?text=Aman' },
+    ];
+
+    // --- Navigation Functions ---
+    window.showAreaSelection = () => {
+        document.getElementById('area-dashboard').classList.add('hidden');
+        document.getElementById('area-selection').classList.remove('hidden');
+        currentArea = null;
+        currentProjectId = null;
+        document.getElementById('project-info').classList.add('hidden');
+        if (map) {
+            try {
+                map.setOptions({ center: { lat: 0, lng: 0 }, zoom: 2 });
+            } catch (e) { /* ignore */ }
+        }
+        Object.values(markers).forEach(marker => marker.setMap(null));
+        markers = {};
+    };
+
+    window.showAreaDashboard = (area) => {
+        currentArea = area;
+        document.getElementById('area-selection').classList.add('hidden');
+        document.getElementById('area-dashboard').classList.remove('hidden');
+
+        document.getElementById('area-title').textContent = AREA_DETAILS[area].name + ' Projects';
+        document.getElementById('company-view-area-name').textContent = AREA_DETAILS[area].name;
+        document.getElementById('reviews-area-name').textContent = AREA_DETAILS[area].name;
+
+        showInnerTab('map-view');
+
+        centerMapOnArea();
+        updateMapMarkers();
+        renderCompanyDashboard();
+        updateCompanyRatingsChart();
+        renderRecentFeedback();
+    };
+
+    window.showInnerTab = (viewId) => {
+        document.querySelectorAll('.inner-content').forEach(el => el.classList.add('hidden'));
+        document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+
+        document.getElementById(viewId).classList.remove('hidden');
+        const prefix = viewId.split('-')[0];
+        const tabId = 'tab-' + prefix;
+        const tabEl = document.getElementById(tabId);
+        if (tabEl) tabEl.classList.add('active');
+
+        if (viewId === 'map-view' && map) {
+            setTimeout(() => {
+                try {
+                    google.maps.event.trigger(map, 'resize');
+                } catch (e) { /* ignore */ }
+                centerMapOnArea();
+            }, 200);
+        }
+        if (viewId === 'company-view' && companyRatingsChart) {
+            companyRatingsChart.update();
+        }
+    };
+
+    // --- Utilities ---
+    window.showMessage = (text) => {
+        document.getElementById('global-message-text').textContent = text;
+        document.getElementById('global-message').classList.remove('hidden');
+    };
+    window.hideMessage = () => {
+        document.getElementById('global-message').classList.add('hidden');
+    };
+
+    const renderStars = (rating) => {
+        let stars = '';
+        const floorRating = Math.floor(rating || 0);
+        for (let i = 0; i < 5; i++) {
+            if (i < floorRating) {
+                stars += '<span class="rating-star">★</span>';
+            } else if (i < rating && rating < i + 1) {
+                stars += '<span class="rating-star opacity-75">★</span>';
+            } else {
+                stars += '<span class="text-gray-300">★</span>';
+            }
+        }
+        return stars;
+    };
+
+    // --- Firebase Initialization and Seeding (safe checks) ---
+    const initializeFirebase = async () => {
+        try {
+            if (!firebaseConfig || !firebaseConfig.apiKey) {
+                console.warn("Firebase config missing or incomplete. Operating in static/fallback mode.");
+                // Still expose UI for static mode
+                showAreaSelection();
+                // Load local mock data into in-memory objects so the UI can function in offline/static mode
+                seedLocalMockData();
+                setupStarRatingListeners();
+                loadGoogleMapsIfAvailable();
+                return;
+            }
+
+            app = initializeApp(firebaseConfig);
+            db = getFirestore(app);
+            auth = getAuth(app);
+
+            if (initialAuthToken) {
+                await signInWithCustomToken(auth, initialAuthToken);
+            } else {
+                await signInAnonymously(auth);
+            }
+
+            onAuthStateChanged(auth, async (user) => {
+                if (user) userId = user.uid;
+                else userId = crypto.randomUUID();
+                isAuthReady = true;
+
+                setLogLevel('debug');
+
+                // Seed DB if needed and then start listeners
+                await seedDatabaseIfEmpty();
+                startDataListeners();
+
+                showAreaSelection();
+            });
+
+        } catch (error) {
+            console.error("Firebase Initialization Error:", error);
+            showMessage(`Authentication/Firestore Init Failed: ${error.message}. Showing static UI.`);
+            showAreaSelection();
+            seedLocalMockData();
+        } finally {
+            // Always try to set up star listeners and maps loader
+            setupStarRatingListeners();
+            loadGoogleMapsIfAvailable();
+        }
+    };
+
+    // Seed minimal in-memory data for UI if Firebase isn't available
+    const seedLocalMockData = () => {
+        allProjects = {};
+        allCompanies = {};
+        allFeedback = [];
+
+        MOCK_PROJECTS.forEach(p => {
+            allProjects[p.id] = { ...p, imageUrl: `https://placehold.co/400x200/cccccc/ffffff?text=${p.areaId}+${p.id}` };
+        });
+        MOCK_COMPANIES.forEach(c => {
+            allCompanies[c.id] = { ...c, averageRating: 0, totalRatings: 0, fiveStarCount: 0 };
+        });
+        // No feedback seeded locally to avoid confusing users — Firebase seeding will add real entries if configured
+        renderCompanyDashboard();
+        updateCompanyRatingsChart();
+        renderRecentFeedback();
+    };
+
+    // Seed database with batched writes if empty (safe & efficient)
+    const seedDatabaseIfEmpty = async () => {
+        if (!db) return;
+        try {
+            const projectsRef = collection(db, PROJECTS_COLLECTION);
+            const projectsSnap = await getDocs(query(projectsRef));
+            if (!projectsSnap.empty) return; // already seeded
+
+            console.log("Seeding initial mock projects and companies data (batched)...");
+            const batch = writeBatch(db);
+
+            // Projects
+            for (const project of MOCK_PROJECTS) {
+                const imageUrl = `https://placehold.co/400x200/cccccc/ffffff?text=${project.areaId}+${project.id}`;
+                const projectRef = doc(db, PROJECTS_COLLECTION, project.id);
+                batch.set(projectRef, { ...project, imageUrl });
+            }
+
+            // Companies
+            for (const company of MOCK_COMPANIES) {
+                const compRef = doc(db, COMPANIES_COLLECTION, company.id);
+                batch.set(compRef, { ...company, averageRating: 0, totalRatings: 0, fiveStarCount: 0 });
+            }
+
+            await batch.commit();
+
+            // Seed feedback in a batched manner
+            await seedMockFeedbackBatched();
+
+            console.log("Seeding complete.");
+        } catch (err) {
+            console.error("Seeding Error:", err);
+        }
+    };
+
+    // Creates an array of feedback entries then writes them in batches using explicit doc IDs
+    const seedMockFeedbackBatched = async () => {
+        if (!db) return;
+        const feedbackRef = collection(db, FEEDBACK_COLLECTION);
+        const timestamp = new Date().toISOString();
+        const feedbackData = [];
+
+        const createReviews = (projectId, companyId, areaId, count5, countBad, countOther) => {
+            const companyName = MOCK_COMPANIES.find(c => c.id === companyId)?.name || "Contractor";
+            for (let i = 0; i < count5; i++) {
+                feedbackData.push({ projectId, companyId, areaId, userId: `user-5s-${companyId}-${i}`, rating: 5, comment: `Excellent work by ${companyName}! Flawless execution.`, mockImageUrl: null, timestamp });
+            }
+            for (let i = 0; i < countBad; i++) {
+                feedbackData.push({ projectId, companyId, areaId, userId: `user-1s-${companyId}-${i}`, rating: 1, comment: `Terrible quality. Potholes everywhere! This needs attention.`, mockImageUrl: ISSUE_IMAGE_PLACEHOLDER, timestamp });
+            }
+            for (let i = 0; i < countOther; i++) {
+                feedbackData.push({ projectId, companyId, areaId, userId: `user-3s-${companyId}-${i}`, rating: 3, comment: `Average performance. Project completed on time, but not exceptional.`, mockImageUrl: null, timestamp });
+            }
+        };
+
+        // MBMC
+        createReviews('MBMC-001', 'CON-MBMC-04', 'MBMC', 9, 1, 1);
+        createReviews('MBMC-002', 'CON-001', 'MBMC', 6, 2, 2);
+        createReviews('MBMC-003', 'CON-002', 'MBMC', 5, 3, 2);
+        createReviews('MBMC-004', 'CON-003', 'MBMC', 4, 4, 1);
+        createReviews('MBMC-002', 'CON-MBMC-05', 'MBMC', 0, 2, 0);
+
+        // BMC
+        createReviews('BMC-001', 'CON-004', 'BMC', 2, 1, 1);
+        createReviews('BMC-002', 'CON-005', 'BMC', 1, 5, 0);
+        createReviews('BMC-003', 'CON-BMC-06', 'BMC', 0, 3, 2);
+
+        // Batch write (max 500 per batch)
+        try {
+            let batch = writeBatch(db);
+            let counter = 0;
+            for (const item of feedbackData) {
+                const newDocRef = doc(feedbackRef); // generates a new doc ref with ID
+                batch.set(newDocRef, item);
+                counter++;
+                if (counter >= 400) {
+                    await batch.commit();
+                    batch = writeBatch(db);
+                    counter = 0;
+                }
+            }
+            if (counter > 0) await batch.commit();
+            console.log(`Seeded ${feedbackData.length} feedback entries (batched).`);
+        } catch (err) {
+            console.error("Feedback seeding error:", err);
+        }
+    };
+
+    // --- Google Maps and Project Logic ---
+    window.initMap = () => {
+        mapsApiLoaded = true;
+        try {
+            map = new google.maps.Map(document.getElementById('map'), {
+                zoom: 2,
+                center: { lat: 0, lng: 0 },
+                gestureHandling: "greedy",
+            });
+        } catch (e) {
+            console.error("Google Maps init error:", e);
+        }
+
+        if (currentArea) {
+            centerMapOnArea();
+            updateMapMarkers();
+        }
+    };
+
+    const loadGoogleMapsIfAvailable = () => {
+        if (!MAP_API_KEY) {
+            console.warn("Google Maps API key not provided. To enable maps, provide a key via __MAP_API_KEY at deploy time.");
+            return;
+        }
+        // Avoid loading twice
+        if (window.google && window.google.maps) {
+            mapsApiLoaded = true;
+            if (window.initMap) window.initMap();
+            return;
+        }
+        const script = document.createElement('script');
+        script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(MAP_API_KEY)}&libraries=places`;
+        script.async = true;
+        script.defer = true;
+        script.onload = () => {
+            mapsApiLoaded = true;
+            if (window.initMap) window.initMap();
+        };
+        script.onerror = () => console.error("Failed to load Google Maps script.");
+        document.head.appendChild(script);
+    };
+
+    const centerMapOnArea = () => {
+        if (!map || !currentArea) return;
+        const areaDetail = AREA_DETAILS[currentArea] || { center: { lat: 19.0, lng: 72.8 }, zoom: 10 };
+        try {
+            map.setCenter(areaDetail.center);
+            map.setZoom(areaDetail.zoom);
+        } catch (e) { /* ignore */ }
+    };
+
+    const updateMapMarkers = () => {
+        if (!map || !currentArea) return;
+        if (!mapsApiLoaded) return;
+
+        Object.values(markers).forEach(marker => marker.setMap(null));
+        markers = {};
+
+        Object.values(allProjects)
+            .filter(project => project.areaId === currentArea)
+            .forEach(project => {
+                const marker = new google.maps.Marker({
+                    position: { lat: project.location.lat, lng: project.location.lng },
+                    map: map,
+                    title: project.name,
+                    icon: {
+                        path: google.maps.SymbolPath.CIRCLE,
+                        fillColor: '#FF9933',
+                        fillOpacity: 0.9,
+                        scale: 8,
+                        strokeColor: 'white',
+                        strokeWeight: 2
+                    }
+                });
+
+                marker.addListener("click", () => {
+                    displayProjectDetails(project);
+                });
+
+                markers[project.id] = marker;
+            });
+    };
+
+    const displayProjectDetails = (project) => {
+        const infoBox = document.getElementById('project-info');
+        infoBox.classList.remove('hidden');
+
+        const company = allCompanies[project.companyId] || { name: 'N/A', id: 'N/A' };
+
+        currentProjectId = project.id;
+        currentCompanyId = company.id;
+
+        document.getElementById('project-name').textContent = project.name;
+        document.getElementById('project-id-display').textContent = project.id;
+        document.getElementById('company-name').textContent = company.name;
+
+        document.getElementById('feedback-form').reset();
+        updateStarDisplay(0);
+        document.getElementById('rating-value').value = 0;
+
+        try {
+            map.panTo(markers[project.id].getPosition());
+            if (map.getZoom() < 15) map.setZoom(15);
+        } catch (e) { /* ignore */ }
+    };
+
+    // --- Feedback Form Logic ---
+    const setupStarRatingListeners = () => {
+        const container = document.getElementById('star-rating-input');
+        if (!container) return;
+        container.innerHTML = '';
+        const ratingInput = document.getElementById('rating-value');
+
+        for (let i = 1; i <= 5; i++) {
+            const star = document.createElement('span');
+            star.classList.add('rating-star', 'text-gray-300');
+            star.textContent = '★';
+            star.dataset.rating = i;
+
+            star.addEventListener('click', () => {
+                ratingInput.value = i;
+                updateStarDisplay(i);
+            });
+            star.addEventListener('mouseover', () => updateStarDisplay(i, true));
+            star.addEventListener('mouseout', () => updateStarDisplay(parseInt(ratingInput.value) || 0));
+
+            container.appendChild(star);
+        }
+    };
+
+    const updateStarDisplay = (rating, isHover = false) => {
+        const stars = document.getElementById('star-rating-input').querySelectorAll('.rating-star');
+        stars.forEach(star => {
+            const starRating = parseInt(star.dataset.rating);
+            if (starRating <= rating) {
+                star.classList.remove('text-gray-300');
+                star.classList.add('text-yellow-500');
+            } else {
+                star.classList.remove('text-yellow-500');
+                star.classList.add('text-gray-300');
+            }
+        });
+    };
+
+    window.submitFeedback = async (event) => {
+        event.preventDefault();
+
+        if (!db || !isAuthReady) {
+            showMessage("Database connection not ready. Please try again in a moment.");
+            return;
+        }
+
+        const rating = parseInt(document.getElementById('rating-value').value);
+        const comment = document.getElementById('comment-input').value.trim();
+
+        if (rating === 0) {
+            showMessage("Please select a star rating (1 to 5) before submitting your review.");
+            return;
+        }
+        if (comment.length < 5) {
+            showMessage("Please provide a meaningful comment (at least 5 characters) about the road condition.");
+            return;
+        }
+        if (!currentProjectId || !currentCompanyId || !currentArea) {
+            showMessage("Error: No project selected. Please click a marker on the map first.");
+            return;
+        }
+
+        const feedbackData = {
+            projectId: currentProjectId,
+            companyId: currentCompanyId,
+            areaId: currentArea,
+            userId: userId,
+            rating: rating,
+            comment: comment,
+            timestamp: new Date().toISOString(),
+            mockImageUrl: null
+        };
+
+        try {
+            const feedbackRef = collection(db, FEEDBACK_COLLECTION);
+            await addDoc(feedbackRef, feedbackData);
+
+            document.getElementById('feedback-form').reset();
+            updateStarDisplay(0);
+            document.getElementById('rating-value').value = 0;
+
+            showMessage(`Thank you! Your ${rating}-star review has been submitted for Project ${currentProjectId}.`);
+        } catch (error) {
+            console.error("Error submitting feedback:", error);
+            showMessage(`Submission Failed: Unable to save feedback: ${error.message}`);
+        }
+    };
+
+    // --- Dashboard and Chart Logic ---
+    const renderRecentFeedback = () => {
+        if (!currentArea) return;
+        const listEl = document.getElementById('recent-feedback-list');
+        listEl.innerHTML = '';
+
+        const filteredFeedback = allFeedback
+            .filter(f => f.areaId === currentArea)
+            .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+
+        if (filteredFeedback.length === 0) {
+            listEl.innerHTML = '<p class="text-gray-500 text-center p-8">No public reviews submitted for this area yet.</p>';
+            return;
+        }
+
+        filteredFeedback.forEach(feedback => {
+            const project = allProjects[feedback.projectId] || { name: 'Unknown Project' };
+            const company = allCompanies[feedback.companyId] || { name: 'Unknown Contractor' };
+
+            const isGoodReview = feedback.rating >= 4;
+            let borderClass = isGoodReview ? 'border-green-600 shadow-green-100/50' : (feedback.rating >= 2 ? 'border-orange-500 shadow-orange-100/50' : 'border-red-600 shadow-red-100/50');
+            const statusText = isGoodReview ? 'Excellent' : (feedback.rating >= 2 ? 'Average' : 'Critical');
+            const statusColor = isGoodReview ? 'text-green-700' : (feedback.rating >= 2 ? 'text-orange-600' : 'text-red-600');
+
+            const card = document.createElement('div');
+            card.className = `review-card ${borderClass}`;
+            card.innerHTML = `
+                <div class="flex justify-between items-start">
+                    <p class="text-xs text-gray-500 mono-xs">User: ${feedback.userId.substring(0, 8)}... (${new Date(feedback.timestamp).toLocaleDateString()})</p>
+                    <p class="font-extrabold ${statusColor} text-sm">${statusText}</p>
+                </div>
+
+                <h4 class="text-lg font-bold text-gray-800 mt-1">${project.name}</h4>
+                <p class="text-sm text-gray-600 mb-3">Contractor: <span class="font-medium text-indigo-700">${company.name}</span></p>
+
+                <div class="mb-3">${renderStars(feedback.rating)}</div>
+
+                <p class="text-sm italic text-gray-700">"${feedback.comment}"</p>
+            `;
+            listEl.appendChild(card);
+        });
+    };
+
+    const renderCompanyDashboard = () => {
+        if (!currentArea) return;
+        const listEl = document.getElementById('company-list');
+        listEl.innerHTML = '';
+
+        const companiesArray = Object.values(allCompanies)
+            .filter(c => c.areaId === currentArea)
+            .sort((a, b) => (b.averageRating || 0) - (a.averageRating || 0));
+
+        companiesArray.forEach(company => {
+            const companyFeedbackCount = company.totalRatings || 0;
+            const fiveStarCountDisplay = company.fiveStarCount !== undefined ? `(${company.fiveStarCount} Five-Star Reviews)` : '';
+
+            const card = document.createElement('div');
+            card.className = 'dashboard-card border-l-8 flex flex-col md:flex-row items-start md:items-center space-y-4 md:space-y-0 md:space-x-4';
+            const borderClass = company.averageRating >= 4 ? 'border-green-600' : (company.averageRating > 0 ? 'border-orange-500' : 'border-gray-300');
+            card.classList.add(borderClass);
+            card.innerHTML = `
+                <div class="flex-shrink-0 flex items-center space-x-4 w-full md:w-auto">
+                    <img src="${company.logoUrl || 'https://placehold.co/50/CCCCCC/FFFFFF?text=Logo'}" alt="${company.name} Logo" class="w-12 h-12 rounded-full object-cover flex-shrink-0 ring-2 ring-gray-200">
+                    <h4 class="text-xl font-bold text-gray-800">${company.name}</h4>
+                </div>
+                <div class="flex-grow">
+                    <div class="flex items-center space-x-2 my-2">
+                        <span class="text-3xl font-extrabold text-orange-600">${company.averageRating ? company.averageRating.toFixed(2) : 'N/A'}</span>
+                        <div class="text-sm">
+                            <p class="text-gray-500">${renderStars(company.averageRating)}</p>
+                            <p class="text-xs text-gray-500 font-medium">(${companyFeedbackCount} Public Reviews) <span class="text-green-700 font-bold">${fiveStarCountDisplay}</span></p>
+                        </div>
+                    </div>
+                    <p class="text-sm text-gray-600">${company.tenderDetails}</p>
+                </div>
+            `;
+            listEl.appendChild(card);
+        });
+
+        if (companiesArray.length === 0) {
+            listEl.innerHTML = '<p class="text-gray-500">No companies found for this area or still loading data.</p>';
+        }
+    };
+
+    const updateCompanyRatingsChart = () => {
+        if (!currentArea) return;
+        const canvasEl = document.getElementById('company-ratings-chart');
+
+        const companiesArray = Object.values(allCompanies)
+            .filter(c => c.areaId === currentArea)
+            .sort((a, b) => (b.fiveStarCount || 0) - (a.fiveStarCount || 0));
+
+        const labels = companiesArray.map(c => c.name);
+        const data = companiesArray.map(c => c.fiveStarCount || 0);
+
+        const maxFiveStars = Math.max(...data, 1);
+        const countColors = data.map(count => {
+            const ratio = count / maxFiveStars;
+            if (count === 0) return '#EF4444';
+            if (ratio >= 0.75) return '#10B981';
+            if (ratio >= 0.5) return '#F97316';
+            return '#FCD34D';
+        });
+
+        const chartData = {
+            labels: labels,
+            datasets: [{
+                label: 'Count of 5-Star Ratings',
+                data: data,
+                backgroundColor: countColors,
+                borderColor: '#fff',
+                borderWidth: 1
+            }]
+        };
+
+        const chartOptions = {
+            responsive: true,
+            maintainAspectRatio: false,
+            indexAxis: 'y',
+            scales: {
+                x: {
+                    beginAtZero: true,
+                    title: { display: true, text: 'Total 5-Star Ratings', color: '#374151', font: { weight: 'bold' } }
+                },
+                y: { ticks: { color: '#374151' } }
+            },
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    callbacks: {
+                        label: (context) => `5-Star Count: ${context.raw}`
+                    }
+                }
+            }
+        };
+
+        if (companyRatingsChart) {
+            companyRatingsChart.data = chartData;
+            companyRatingsChart.update();
+        } else {
+            companyRatingsChart = new Chart(canvasEl, {
+                type: 'bar',
+                data: chartData,
+                options: chartOptions
+            });
+        }
+    };
+
+    // --- Real-time Data Listeners with batched aggregation updates ---
+    const startDataListeners = () => {
+        if (!db) return;
+
+        onSnapshot(collection(db, PROJECTS_COLLECTION), (snapshot) => {
+            allProjects = {};
+            snapshot.forEach(docSnap => { allProjects[docSnap.id] = docSnap.data(); });
+            updateMapMarkers();
+        }, (error) => console.error("Projects Listener Error:", error));
+
+        onSnapshot(collection(db, COMPANIES_COLLECTION), (snapshot) => {
+            allCompanies = {};
+            snapshot.forEach(docSnap => { allCompanies[docSnap.id] = docSnap.data(); });
+            if (currentArea) {
+                renderCompanyDashboard();
+                updateCompanyRatingsChart();
+            }
+        }, (error) => console.error("Companies Listener Error:", error));
+
+        onSnapshot(collection(db, FEEDBACK_COLLECTION), async (snapshot) => {
+            console.log("Feedback snapshot update received.");
+            allFeedback = [];
+            snapshot.forEach(docSnap => { allFeedback.push(docSnap.data()); });
+
+            // Compute aggregates locally
+            const aggregates = {};
+            allFeedback.forEach(f => {
+                if (!f.companyId) return;
+                if (!aggregates[f.companyId]) aggregates[f.companyId] = { sum: 0, count: 0, fiveStar: 0 };
+                aggregates[f.companyId].sum += f.rating;
+                aggregates[f.companyId].count += 1;
+                if (f.rating === 5) aggregates[f.companyId].fiveStar += 1;
+            });
+
+            // Prepare batched updates for companies
+            try {
+                const batch = writeBatch(db);
+                Object.keys(aggregates).forEach(companyId => {
+                    const agg = aggregates[companyId];
+                    const avg = agg.count > 0 ? agg.sum / agg.count : 0;
+                    const companyRef = doc(db, COMPANIES_COLLECTION, companyId);
+                    batch.set(companyRef, { averageRating: avg, totalRatings: agg.count, fiveStarCount: agg.fiveStar }, { merge: true });
+                });
+                await batch.commit();
+            } catch (err) {
+                console.error("Failed to update company aggregates in batch:", err);
+            }
+
+            if (currentArea) {
+                renderRecentFeedback();
+                // Updating company dashboard and chart will occur when companies listener receives the updated docs.
+            }
+        }, (error) => console.error("Feedback Listener Error:", error));
+    };
+
+    // --- Initialization ---
+    initializeFirebase();
+
+</script>
+</body>
+</html>
